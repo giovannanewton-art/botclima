@@ -1,0 +1,312 @@
+{
+  "name": "Telegram Weather Chatbot - Brasil",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "id": "11111111-1111-1111-1111-111111111111",
+      "name": "Telegram Trigger",
+      "webhookId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-queue-001",
+              "name": "queue",
+              "value": "={{ $json.message.text.trim() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300],
+      "id": "22222222-2222-2222-2222-222222222222",
+      "name": "Set Queue"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst raw = input.queue || '';\n\nconst parts = raw.split(',').map(p => p.trim());\n\nconst cityRaw = parts[0] || '';\nconst city = cityRaw.split(' ')\n  .map(w => w.length > 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : '')\n  .join(' ');\n\nlet normalized;\nif (parts.length >= 3) {\n  normalized = city + ',' + parts[1].toUpperCase() + ',' + parts[2].toUpperCase();\n} else if (parts.length === 2) {\n  normalized = city + ',' + parts[1].toUpperCase() + ',BR';\n} else {\n  normalized = city;\n}\n\nreturn [{ json: { ...input, queue: normalized } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300],
+      "id": "33333333-3333-3333-3333-333333333333",
+      "name": "Normalize Text"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.openweathermap.org/data/2.5/weather",
+        "authentication": "none",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.queue }}"
+            },
+            {
+              "name": "units",
+              "value": "metric"
+            },
+            {
+              "name": "lang",
+              "value": "pt_br"
+            },
+            {
+              "name": "appid",
+              "value": "={{ $env.OPENWEATHER_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "id": "44444444-4444-4444-4444-444444444444",
+      "name": "OpenWeather Request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-cod-200",
+              "leftValue": "={{ $json.cod }}",
+              "rightValue": 200,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "id": "55555555-5555-5555-5555-555555555555",
+      "name": "Check Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nconst cityName = data.name || 'Cidade desconhecida';\nconst temp = Math.round(data.main.temp);\nconst weatherId = data.weather && data.weather[0] ? data.weather[0].id : 800;\n\nlet emoji = '🌤️';\nif (weatherId >= 200 && weatherId < 300) emoji = '⛈️';\nelse if (weatherId >= 300 && weatherId < 600) emoji = '🌧️';\nelse if (weatherId >= 600 && weatherId < 700) emoji = '❄️';\nelse if (weatherId >= 700 && weatherId < 800) emoji = '🌫️';\nelse if (weatherId === 800) emoji = '☀️';\nelse if (weatherId > 800) emoji = '☁️';\n\nconst message = emoji + ' A temperatura em ' + cityName + ' é de ' + temp + '°C.';\n\nconst geminiPayload = {\n  contents: [{\n    parts: [{\n      text: 'Você é um assistente de clima. Melhore a mensagem em português brasileiro. Se temperatura abaixo de 15°C mencione que está frio, acima de 30°C mencione que está quente. Retorne APENAS JSON válido: {\"message\":\"...\",\"ok\":true} sem markdown ou texto extra. Mensagem original: ' + message\n    }]\n  }],\n  generationConfig: { temperature: 0.1, maxOutputTokens: 150 }\n};\n\nreturn [{ json: { ...data, message, ok: true, cityName, temp, geminiPayload } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 180],
+      "id": "66666666-6666-6666-6666-666666666666",
+      "name": "Format Success"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={{ $env.GOOGLE_GEMINI_API_KEY }}",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiPayload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 180],
+      "id": "77777777-7777-7777-7777-777777777777",
+      "name": "Gemini Rewrite"
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiResponse = $input.first().json;\nconst fallback = $('Format Success').first().json;\n\nlet finalMessage = fallback.message;\n\ntry {\n  if (\n    geminiResponse &&\n    geminiResponse.candidates &&\n    geminiResponse.candidates.length > 0 &&\n    geminiResponse.candidates[0].content &&\n    geminiResponse.candidates[0].content.parts &&\n    geminiResponse.candidates[0].content.parts.length > 0\n  ) {\n    const rawText = geminiResponse.candidates[0].content.parts[0].text.trim();\n    let parsed = null;\n    try {\n      parsed = JSON.parse(rawText);\n    } catch (e) {\n      const match = rawText.match(/\\{[\\s\\S]*?\\}/);\n      if (match) {\n        try {\n          parsed = JSON.parse(match[0]);\n        } catch (e2) {\n          if (rawText.length > 5 && rawText.length < 300) {\n            finalMessage = rawText;\n          }\n        }\n      }\n    }\n    if (parsed && parsed.ok === true && parsed.message && parsed.message.length > 5) {\n      finalMessage = parsed.message;\n    }\n  }\n} catch (e) {\n  // use fallback silently\n}\n\nreturn [{ json: { message: finalMessage, ok: true } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 180],
+      "id": "88888888-8888-8888-8888-888888888888",
+      "name": "Pick Message"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2000, 180],
+      "id": "99999999-9999-9999-9999-999999999999",
+      "name": "Send Success"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "❌ Cidade não encontrada. Use o formato Cidade,UF,BR (ex.: São Paulo,SP,BR).",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "CONFIGURE_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1340, 440],
+      "id": "aaaaaaaa-aaaa-aaaa-aaaa-bbbbbbbbbbbb",
+      "name": "Send Error"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Queue": {
+      "main": [
+        [
+          {
+            "node": "Normalize Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Text": {
+      "main": [
+        [
+          {
+            "node": "OpenWeather Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenWeather Request": {
+      "main": [
+        [
+          {
+            "node": "Check Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Response": {
+      "main": [
+        [
+          {
+            "node": "Format Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Success": {
+      "main": [
+        [
+          {
+            "node": "Gemini Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Rewrite": {
+      "main": [
+        [
+          {
+            "node": "Pick Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Message": {
+      "main": [
+        [
+          {
+            "node": "Send Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "local-instance-placeholder"
+  },
+  "id": "telegram-weather-chatbot-brasil",
+  "tags": []
+}
